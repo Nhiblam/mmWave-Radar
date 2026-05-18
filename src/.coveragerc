@@ -1,0 +1,11 @@
+[run]
+source = src/fusion
+omit =
+    src/fusion/debug_3d.py
+    src/fusion/calibration.py
+    src/fusion/dbscan.py
+    src/fusion/__init__.py
+
+[report]
+show_missing = True
+skip_covered = False

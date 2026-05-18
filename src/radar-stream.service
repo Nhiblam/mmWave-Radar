@@ -1,0 +1,16 @@
+[Unit]
+Description=Radar live stream WebSocket service
+After=network-online.target radar-ingest.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/radar-fusion-server-new
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/radar-fusion-server-new/venv/bin/python /home/ubuntu/radar-fusion-server-new/src/server_ws.py --db /home/ubuntu/radar-fusion-server-new/radar.db --host 0.0.0.0 --port 8765 --sync-window 0.15
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

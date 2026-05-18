@@ -1,0 +1,16 @@
+[Unit]
+Description=Radar AWS IoT ingestion service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/radar-fusion-server-new
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/radar-fusion-server-new/venv/bin/python /home/ubuntu/radar-fusion-server-new/src/aws_db_bridge.py --endpoint a2p2tbg0tt0naq-ats.iot.us-east-2.amazonaws.com --topic radar/frames --ca /home/ubuntu/radar-fusion-server-new/certs/AmazonRootCA1.pem --cert /home/ubuntu/radar-fusion-server-new/certs/ec2-cert.pem.crt --key /home/ubuntu/radar-fusion-server-new/certs/ec2-private.pem.key --db /home/ubuntu/radar-fusion-server-new/radar.db
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

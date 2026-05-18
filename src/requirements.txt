@@ -1,0 +1,14 @@
+numpy==2.4.2
+PyQt6>=6.6
+pyserial==3.5
+pyyaml>=6.0
+
+opencv-python>=4.10
+open3d>=0.18.0
+scikit-learn>=1.6
+scipy>=1.13
+pytest>=8.0
+pytest-cov>=4.0
+tqdm>=4.66
+rich>=13.7
+paho-mqtt>=1.6,<3
