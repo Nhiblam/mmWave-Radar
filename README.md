@@ -1,5 +1,7 @@
 # Distributed mmWave Radar Network for Real-Time 2D Floor Visualization
 
+[![CI](https://github.com/yusuf1kose/radar-fusion-server/actions/workflows/ci.yml/badge.svg)](https://github.com/yusuf1kose/radar-fusion-server/actions/workflows/ci.yml) ![Coverage](https://img.shields.io/badge/coverage-75%25-yellowgreen)
+
 > A privacy-preserving distributed radar sensing system used fused data from radar nodes to generate 2D floor visualizations.
 
 ## Team
@@ -45,37 +47,45 @@ https://github.com/user-attachments/assets/a9bbb06b-d211-46a9-90a2-8fe7f9778151
 
 
 
-Features visible in demo:
+##### Features visible in demo:
 
 - Blue triangles: Three radar sensor positions in triangle formation
-- Colored crosses: Per-sensor cluster centroids after noise filtering
-- Colored rings: Persistent fused object centroids
+- Small hollow circles: Per-sensor cluster centroids after noise filtering
+- Larger hollow circles: Persistent fused object centroids
 - Points persist for 8-10 missed frames, then disappear without drawing trails
 - Info panel: Live frame count, active sensors, point count, objects detected
 
 The system replays the sample 20-second log session at approximately 9-10 Hz matching the original recording speed.
 
-## Screenshots
+##### Demo Evidence
 
-| Feature | Screenshot |
-|---------|------------|
-| [Feature 1] | ![Screenshot](docs/screenshots/feature1.png) |
-| [Feature 2] | ![Screenshot](docs/screenshots/feature2.png) |
+The demo videos show the visual behavior of the radar viewer and fusion pipeline.
+The terminal captures below show the services, outputs, and checks running during the demo.
 
+| Terminal | What it should show | What it proves |
+|----------|---------------------|----------------|
+| **Terminal 1: Backend server** | FastAPI or WebSocket backend starts successfully, listens on the configured host/port, and stays running without errors. | The backend is available for health checks, frame queries, or streaming. |
+| **Terminal 2: AWS IoT to SQLite bridge** | Radar frames are received from AWS IoT Core and written into the local SQLite database. | The AWS ingestion path is working and radar data is being persisted. |
+| **Terminal 3: WebSocket streaming server** | WebSocket server starts and streams synchronized frame groups or heartbeat messages. | The real-time streaming layer is working. |
+| **Terminal 4: Radar data capture / log replay publisher** | Incoming frames from radar nodes or saved logs are being generated and published. | The system has live or simulated radar input data. |
+| **Terminal 5: Desktop viewer** | The PyQt6 desktop viewer launches and updates with fused radar points/clusters. | The frontend visualization can consume and display processed radar data. |
+| **Terminal 6: Backend health check** | JSON response showing service status, database path, and latest frame counts. | The backend can read project data and report system health. |
+| **Terminal 7: Latest frame query** | JSON response with recent radar frames for each node. | Radar frame data is being stored and retrieved correctly. |
+| **Terminal 8: Test suite** | All tests pass. | The main fusion, database, synchronization, and backend logic are verified. |
 ---
 
 ## Tech Stack
 
 | Category | Technology |
 |----------|------------|
-| Hardware | IWR6843AOP |
-| Frontend | Python |
-| Point Cloud | Open3D |
+| Hardware | Texas Instruments IWR6843AOP mmWave radar sensors |
+| Desktop Viewer | Python, PyQt6 |
+| Point Cloud / Math | NumPy, Open3D |
 | Clustering | scikit-learn DBSCAN |
-| Data Processing | NumPy |
-| Visualization | PyQt6  |
-| Database | SQL |
-| Deployment | AWS EC2 |
+| Data Storage | SQLite with WAL mode |
+| Backend | FastAPI, WebSocket streaming |
+| Cloud / Streaming | AWS EC2, AWS IoT Core |
+| Testing | pytest, coverage, GitHub Actions |
 
 ---
 
@@ -90,7 +100,8 @@ The system replays the sample 20-second log session at approximately 9-10 Hz mat
 - pyyaml >= 6.0
 - open3d
 - scikit-learn
-- flask
+- FastAPI
+- uvicorn
 - AWS ECS
 - TI IWR6843AOP radars
 
@@ -102,7 +113,7 @@ git clone https://github.com/yusuf1kose/radar-fusion-server.git
 cd radar-fusion-server
 
 # Create virtual environment
-py -3.11 -m venv venv
+python3.11 -m venv venv
 
 # Activate virtual environment
 # Windows:
@@ -114,137 +125,243 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Running Locally
+## Runtime Commands
+
+These are the runtime commands used for the AWS-hosted radar fusion pipeline and local desktop viewer demo.
+Private values such as AWS IP addresses, IoT endpoints, certificate names, key names, and topics are replaced with placeholders.
+
+#### AWS Server Login
 
 ```bash
-# Run the 2D floor viewer with sample data
-python -m visualization.viewer
-
-# The viewer window will open showing real-time point cloud and detected objects
-# Replays at ~10 Hz matching original recording speed
+ssh -i <AWS_KEY_PATH> ubuntu@<AWS_EC2_PUBLIC_IP>
 ```
 
-### Running Tests
+### On AWS Server
+
+#### Terminal 1: AWS IoT to SQLite Bridge
+
+This terminal receives radar frames from AWS IoT Core and writes them into the local SQLite database.
 
 ```bash
-# Run test suite (if available)
-python -m pytest tests/
+cd ~/radar-fusion-server-new
 
-# Verify fusion pipeline with sample data
-python -m fusion.pipeline
+python3.11 -m venv venv
+source venv/bin/activate
+pip install -r requirements-server.txt
+
+rm -f radar.db radar.db-wal radar.db-shm
+
+python src/aws_db_bridge.py \
+  --endpoint <AWS_IOT_ENDPOINT> \
+  --topic <AWS_IOT_TOPIC> \
+  --ca certs/<AMAZON_ROOT_CA_FILE> \
+  --cert certs/<DEVICE_CERT_FILE> \
+  --key certs/<DEVICE_PRIVATE_KEY_FILE> \
+  --db radar.db
 ```
+
+#### Terminal 2: WebSocket Streaming Server
+
+This terminal streams synchronized radar frame groups from the SQLite database to the local viewer.
+
+```bash
+cd ~/radar-fusion-server-new
+source venv/bin/activate
+export RADAR_DB_PATH=radar.db
+python src/server_ws.py
+```
+
+#### Optional Terminal 3: REST API Server
+
+This terminal runs the FastAPI REST backend for health checks and latest-frame queries.
+
+```bash
+cd ~/radar-fusion-server-new
+source venv/bin/activate
+
+python src/server_api.py --db radar.db --host 0.0.0.0 --port 8000
+```
+
+### Local Machine
+
+#### Terminal 1: Desktop Viewer
+
+This terminal runs the local desktop visualization and connects to the AWS WebSocket stream.
+
+```bash
+python ./src/main_live.py \
+  --ws-url "ws://<AWS_EC2_PUBLIC_IP>:8765/ws/frames" \
+  --view-mode fused
+```
+
+#### Optional: Single-Sensor Viewer Mode
+
+This can be used to debug one radar sensor at a time.
+
+```bash
+python ./src/main_live.py \
+  --ws-url "ws://<AWS_EC2_PUBLIC_IP>:8765/ws/frames" \
+  --view-mode single \
+  --sensor-id 1
+```
+
+### Optional Testing
+
+#### Terminal 2: Log Replay Publisher
+
+This terminal replays saved radar log files into AWS IoT Core for testing without live radar hardware.
+
+```bash
+python ./src/aws_log_replay_publisher.py \
+  --endpoint <AWS_IOT_ENDPOINT> \
+  --topic <AWS_IOT_TOPIC> \
+  --ca certs/<AMAZON_ROOT_CA_FILE> \
+  --cert certs/<DEVICE_CERT_FILE> \
+  --key certs/<DEVICE_PRIVATE_KEY_FILE> \
+  --log-dir logs/log10 \
+  --loop \
+  --speed 3
+```
+
+### Local Replay Mode
+
+This runs the desktop viewer using local replay/sample data.
+
+```bash
+python src/main.py
+```
+
+### Local Test Suite
+
+```bash
+PYTHONPATH=src pytest tests -v
+```
+
 ---
 
-### API Reference
+## API Reference
 
-```bash
-<details>
-<summary>Click to expand API endpoints</summary>
+REST API is implemented in `src/server_api.py`.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/resource` | Get all resources |
-| GET | `/api/resource/:id` | Get resource by ID |
-| POST | `/api/resource` | Create new resource |
-| PUT | `/api/resource/:id` | Update resource |
-| DELETE | `/api/resource/:id` | Delete resource |
+| GET | `/` | Lists available backend endpoints. |
+| GET | `/health` | Returns service health, database path, and latest frame counts. |
+| GET | `/frames/counts` | Returns latest row/frame counts from the radar database. |
+| GET | `/frames/raw/latest?limit_per_node=5` | Returns latest raw frames per radar node. |
 
-</details>
-```
+WebSocket streaming is implemented in `src/server_ws.py`.
+
+| Protocol | Endpoint | Description |
+|----------|----------|-------------|
+| WS | `/ws/frames` | Streams synchronized 3-sensor frame groups and heartbeat messages. |
+
+---
 
 ## Project Structure
-```
+
+```text
 radar-fusion-server/
-├── data/
-│   ├── log1/          # Sample session 1 (3 x ~20s JSONL files)
-│   └── log2/          # Sample session 2 (redundant capture)
-├── ingestion/
-│   ├── log_replayer.py   # Syncs and replays 3-sensor JSONL logs by timestamp
-│   └── database.py       # SQLite schema and insert helpers (WAL mode)
-├── fusion/
-│   └── pipeline.py       # DBSCAN filtering, point cloud fusion, 2D projection
-├── visualization/
-│   ├── viewer.py         # Simple OpenCV floor map viewer helper
-│   └── floor_map.py      # Simple floor map (development reference)
+├── .github/workflows/ci.yml      # GitHub Actions CI/CD pipeline
+├── certs/                        # Local certificate folder; private cert files should not be committed
+├── docs/                         # Documentation and evaluation materials
+├── logs/                         # Recorded 3-sensor JSONL sessions
+├── scripts/                      # Helper scripts
+├── src/
+│   ├── aws_db_bridge.py          # AWS IoT to SQLite bridge
+│   ├── aws_log_replay_publisher.py # Publishes saved logs to AWS IoT for testing
+│   ├── db_store.py               # SQLite WAL ingestion helpers
+│   ├── main.py                   # Replay-mode PyQt floor viewer
+│   ├── main_live.py              # Live WebSocket viewer runner
+│   ├── parser.py                 # JSONL frame parser
+│   ├── server_api.py             # FastAPI REST API
+│   ├── server_ws.py              # WebSocket streaming server
+│   └── fusion/                   # Transforms, DBSCAN clustering, fusion, and PyQt display logic
 ├── tests/
-├── config.yaml
-└── requirements.txt
+│   ├── unit/
+│   ├── integration/
+│   └── e2e/
+├── requirements.txt
+├── requirements-server.txt
+└── requirements-ci.txt
 ```
+
+---
 
 ## Troubleshooting
 
-**`ModuleNotFoundError: No module named 'ingestion'`** — Run scripts with `-m` flag from the project root: `python -m visualization.viewer`
+**`ModuleNotFoundError` when running scripts** — Run commands from the project root and set `PYTHONPATH=src` for tests, or run the application using `python src/main.py` or `python src/main_live.py`.
 
-**`venv` not activating on Windows** — Use `.\venv\Scripts\Activate.ps1` instead of `venv\Scripts\activate`
+**Virtual environment does not activate on Windows** — Use `venv\Scripts\activate` or `venv\Scripts\Activate.ps1` depending on your shell.
 
-**Viewer closes immediately** — Make sure you are in the project root directory when running commands
+**Viewer closes immediately** — Make sure you are in the project root directory and that the expected input source is available.
 
-### Delivarables
+**WebSocket viewer cannot connect** — Confirm the AWS server is running `src/server_ws.py`, port `8765` is open in the EC2 security group, and the local viewer is using the correct `ws://<AWS_EC2_PUBLIC_IP>:8765/ws/frames` URL.
+
+**No radar frames appear** — Confirm the AWS IoT bridge is running, certificates are valid, the topic name matches, and the SQLite database is being updated.
+
 ---
-## Test Suite
- 
+
+## Testing, CI/CD, and Evaluation
+
+This repository includes a milestone-ready evaluation setup that matches the current project structure and PyQt desktop viewer. The automated tests focus on the headless core pipeline because GitHub Actions cannot safely open the PyQt GUI or connect to physical radar hardware.
+
+### Local Test Commands
+
+```bash
+# Install lightweight CI/test dependencies
+pip install -r requirements-ci.txt
+
+# Run all tests
+PYTHONPATH=src pytest tests -v
+
+# Run tests with coverage
+PYTHONPATH=src pytest tests -v --cov=src/fusion --cov=parser --cov=db_store --cov-report=term-missing --cov-report=html:docs/evaluation/coverage-report
 ```
+
+Current automated coverage on the tested core modules is **75%**. The HTML report is generated in `docs/evaluation/coverage-report/`.
+
+### Test Coverage by Type
+
+```text
 tests/
 ├── unit/
-│   ├── test_log_replayer.py
-│   ├── test_fusion_pipeline.py
-│   └── test_visualization.py
-└── integration/
-    └── test_full_pipeline.py
-```
- 
-## Running Tests
- 
-```bash
-# Run all tests
-pytest tests/ -v
- 
-# Run with coverage report
-pytest tests/ --cov=ingestion --cov=fusion --cov=visualization --cov-report=html
- 
-# View coverage
-open htmlcov/index.html
+│   ├── test_clustering.py
+│   ├── test_db_store.py
+│   ├── test_fusion.py
+│   ├── test_merge.py
+│   ├── test_project_2d.py
+│   └── test_transforms_3d.py
+├── integration/
+│   └── test_pipeline_integration.py
+└── e2e/
+    └── test_replay_workflow.py
 ```
 
+### CI/CD Pipeline
 
-## Testing
+The GitHub Actions workflow lives at `.github/workflows/ci.yml` and runs on every push and pull request. It performs:
 
-Run tests:
-`pytest -v`
+1. Checkout
+2. Python setup
+3. dependency installation from `requirements-ci.txt`
+4. lightweight Ruff syntax/lint validation
+5. unit, integration, and end-to-end tests
+6. coverage generation in terminal, XML, and HTML formats
+7. coverage artifact upload
+8. desktop release ZIP packaging as a staging deployment artifact
 
-Run coverage:
-`pytest --cov=src/fusion --cov-report=term-missing`
+### Deployment / Release Artifact
 
-Current core coverage: 70%
+Because this is a hardware-assisted desktop visualization project, deployment is handled as a downloadable desktop release artifact instead of a hosted web endpoint. GitHub Actions packages `src/`, `README.md`, `requirements.txt`, and `docs/` into `radar-fusion-desktop.zip`.
 
+### Evaluation Documents
 
-## CI/CD
-GitHub Actions runs the test suite automatically on push and pull request.
-## CI/CD Pipeline
+- Test/evaluation summary: `docs/evaluation/test-results.md`
+- Stress-test results: `docs/evaluation/stress-test-results.md`
+- Coverage report: `docs/evaluation/coverage-report/index.html`
 
-[![CI/CD](https://github.com/SJSU-CMPE-195/group-project-group-30/actions/workflows/ci.yml/badge.svg)](https://github.com/SJSU-CMPE-195/group-project-group-30/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/SJSU-CMPE-195/group-project-group-30/graph/badge.svg?token=YOUR_TOKEN)](https://codecov.io/gh/SJSU-CMPE-195/group-project-group-30)
-
-The project uses GitHub Actions for continuous integration and testing.
-
-**Automated Workflow**:
-- Tests run automatically on every push and pull request
-- Code quality checks (linting with flake8)
-- Coverage reports generated and uploaded to Codecov
-- Build verification for all Python modules
-
-**Local Testing**:
-```bash
-# Run all tests locally
-pytest tests/ -v
-
-# Run with coverage report
-pytest tests/ --cov=ingestion --cov=fusion --cov=visualization --cov-report=html
-
-# View HTML coverage report
-open htmlcov/index.html  # macOS/Linux
-start htmlcov/index.html # Windows
-```
+---
 
 ## Contributing
 
@@ -263,22 +380,25 @@ start htmlcov/index.html # Windows
 ### Commit Messages
 
 Use clear, descriptive commit messages:
-- `Add user authentication endpoint`
-- `Fix database connection timeout issue`
-- `Update README with setup instructions`
+
+- `Add AWS IoT radar ingestion bridge`
+- `Fix WebSocket frame streaming timeout`
+- `Update README with runtime commands`
 
 ---
 
 ## Acknowledgments
 
-- [Resource/Library/Person]
-- [Resource/Library/Person]
+- Texas Instruments mmWave radar documentation and IWR6843AOP resources
+- San Jose State University CMPE 195A/B Senior Design program
+- Dr. Mahima Agumbe Suresh for project advising
+- Open-source Python libraries used for visualization, clustering, testing, and backend services
 
 ---
 
 ## License
 
-This project is licensed under the <FILL IN> License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License. See the `LICENSE` file for details.
 
 ---
 
