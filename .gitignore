@@ -161,3 +161,34 @@ docker-data/
 # Project Specific
 # ===========================
 # Add project-specific ignores below
+# Secrets / certificates
+certs/
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# Databases
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Python generated files
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local environment
+.env
+venv/
+.venv/
+
+# OS/editor
+.DS_Store
+.vscode/
+.idea/
